@@ -761,9 +761,14 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
       if (Math.abs(viewport.scale - 1) > 0.01 || !matchMedia('(max-width:620px)').matches || document.getElementById('inbox').hidden) return;
       // Safari may scroll the document to the input's pre-keyboard position.
       // Only the message list should scroll; cancel that outer-page displacement.
+      const log = document.querySelector('#inbox .log-scroll');
+      const followLatest = log && log.scrollHeight - log.scrollTop - log.clientHeight <= 64;
+      const readingPosition = log?.scrollTop;
       if (window.scrollY || window.scrollX) window.scrollTo(0, 0);
       document.documentElement.style.setProperty('--chat-height', viewport.height + 'px');
       document.documentElement.style.setProperty('--chat-top', viewport.offsetTop + 'px');
+      // Read the new geometry after resizing, then preserve the user's reading intent.
+      if (log) log.scrollTop = followLatest ? log.scrollHeight : readingPosition;
     });
   };
   viewport.addEventListener('resize', update);
