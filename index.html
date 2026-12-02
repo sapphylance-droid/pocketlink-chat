@@ -61,6 +61,7 @@ body:has(#inbox:not([hidden])) main {width:100%;padding:0;min-height:0;flex:1;di
 #inbox .pair-info {position:absolute;z-index:3;top:56px;left:0;right:0;max-height:calc(100% - 64px);overflow:auto;overscroll-behavior:contain;margin:0;box-shadow:0 10px 30px #152b5126}
 #inbox:has(#pair-info:not([hidden])) .letterbox {visibility:hidden}
 @media(max-width:620px) {
+  html:has(#inbox:not([hidden])) {height:100%;overflow:hidden;overscroll-behavior:none}
   body:has(#inbox:not([hidden])) {padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
   body:has(#inbox:not([hidden])) .mast {min-height:26px;padding:4px 14px 0;justify-content:flex-end;background:var(--paper)}
   body:has(#inbox:not([hidden])) .brand {display:none}
@@ -77,8 +78,9 @@ body:has(#inbox:not([hidden])) main {width:100%;padding:0;min-height:0;flex:1;di
 }
 
 @media(max-width:620px) {
+  html:has(#inbox:not([hidden])) {height:100%;overflow:hidden;overscroll-behavior:none}
   body:has(#inbox:not([hidden])) {
-    position:fixed;left:0;right:0;top:var(--chat-top,0px);
+    position:fixed;left:0;right:0;top:var(--chat-top,0px);margin:0;
     height:var(--chat-height,100dvh);
   }
 }
@@ -756,7 +758,10 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
   const update = () => {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
-      if (viewport.scale !== 1) return;
+      if (Math.abs(viewport.scale - 1) > 0.01 || !matchMedia('(max-width:620px)').matches || document.getElementById('inbox').hidden) return;
+      // Safari may scroll the document to the input's pre-keyboard position.
+      // Only the message list should scroll; cancel that outer-page displacement.
+      if (window.scrollY || window.scrollX) window.scrollTo(0, 0);
       document.documentElement.style.setProperty('--chat-height', viewport.height + 'px');
       document.documentElement.style.setProperty('--chat-top', viewport.offsetTop + 'px');
     });
@@ -764,6 +769,9 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
   viewport.addEventListener('resize', update);
   viewport.addEventListener('scroll', update);
   window.addEventListener('pageshow', update);
+  window.addEventListener('scroll', update, {passive:true});
+  document.addEventListener('focusin', () => {update(); setTimeout(update, 350); setTimeout(update, 700);});
+  document.addEventListener('focusout', () => {update(); setTimeout(update, 350);});
   update();
 })();
 </script>
