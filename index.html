@@ -102,7 +102,7 @@ window.PocketPixels = (() => {
    const c=document.createElement('canvas');c.width=64;c.height=48;const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,64,48);
    const scale=Math.max(64/image.naturalWidth,48/image.naturalHeight),w=image.naturalWidth*scale,h=image.naturalHeight*scale;ctx.drawImage(image,(64-w)/2,(48-h)/2,w,h);
    const rgba=ctx.getImageData(0,0,64,48).data,pixels=Array.from({length:3072},(_,i)=>[rgba[i*4],rgba[i*4+1],rgba[i*4+2]]);
-   let boxes=[pixels];while(boxes.length<16){let best=-1,range=-1,axis=0;boxes.forEach((box,n)=>{if(box.length<2)return;for(let a=0;a<3;a++){const r=Math.max(...box.map(p=>p[a]))-Math.min(...box.map(p=>p[a]));if(r>range){range=r;best=n;axis=a}}});if(best<0)break;let box=boxes.splice(best,1)[0].sort((a,b)=>a[axis]-b[axis]),mid=box.length>>1;boxes.push(box.slice(0,mid),box.slice(mid));}
+   let boxes=[pixels.slice()];while(boxes.length<16){let best=-1,range=-1,axis=0;boxes.forEach((box,n)=>{if(box.length<2)return;for(let a=0;a<3;a++){const r=Math.max(...box.map(p=>p[a]))-Math.min(...box.map(p=>p[a]));if(r>range){range=r;best=n;axis=a}}});if(best<0)break;let box=boxes.splice(best,1)[0].sort((a,b)=>a[axis]-b[axis]),mid=box.length>>1;boxes.push(box.slice(0,mid),box.slice(mid));}
    const palette=boxes.map(box=>[0,1,2].map(a=>Math.round(box.reduce((s,p)=>s+p[a],0)/box.length)));while(palette.length<16)palette.push(palette[0]);
    const b=new Uint8Array(1584);palette.forEach((p,i)=>b.set(p,i*3));pixels.forEach((p,i)=>{let k=0,d=Infinity;palette.forEach((q,j)=>{let v=p.reduce((s,c,a)=>s+(c-q[a])**2,0);if(v<d){d=v;k=j}});b[48+(i>>1)]|=k<<(i%2?0:4)});return btoa(String.fromCharCode(...b));
   }finally{URL.revokeObjectURL(url)}
