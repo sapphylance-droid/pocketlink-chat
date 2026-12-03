@@ -90,7 +90,27 @@ body:has(#inbox:not([hidden])) main {width:100%;padding:0;min-height:0;flex:1;di
 
 
 </head>
-<body><canvas id="waves" aria-hidden="true"></canvas><script>
+<body><canvas id="waves" aria-hidden="true"></canvas><script>/* PLPIX1: 64x48 indexed pixels, 16 RGB colors, enlarged exactly 5x to 320x240. */
+window.PocketPixels = (() => {
+ const valid = s => typeof s==='string' && /^[A-Za-z0-9+/]{2112}$/.test(s);
+ function decode(s){if(!valid(s))throw Error('图片格式不正确');return Uint8Array.from(atob(s),c=>c.charCodeAt(0));}
+ function paint(canvas,s){const b=decode(s);canvas.width=320;canvas.height=240;const c=canvas.getContext('2d');for(let i=0;i<3072;i++){const k=(i%2?b[48+(i>>1)]&15:b[48+(i>>1)]>>4)*3;c.fillStyle=`rgb(${b[k]},${b[k+1]},${b[k+2]})`;c.fillRect((i%64)*5,Math.floor(i/64)*5,5,5);}}
+ async function convert(file){
+  if(!file.type.startsWith('image/')||file.size>25*1024*1024)throw Error('请选择 25 MB 以内的图片。');
+  const url=URL.createObjectURL(file);let image;
+  try{image=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(Error('无法读取图片，请改用 JPEG 或 PNG。'));i.src=url;});
+   const c=document.createElement('canvas');c.width=64;c.height=48;const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,64,48);
+   const scale=Math.max(64/image.naturalWidth,48/image.naturalHeight),w=image.naturalWidth*scale,h=image.naturalHeight*scale;ctx.drawImage(image,(64-w)/2,(48-h)/2,w,h);
+   const rgba=ctx.getImageData(0,0,64,48).data,pixels=Array.from({length:3072},(_,i)=>[rgba[i*4],rgba[i*4+1],rgba[i*4+2]]);
+   let boxes=[pixels];while(boxes.length<16){let best=-1,range=-1,axis=0;boxes.forEach((box,n)=>{if(box.length<2)return;for(let a=0;a<3;a++){const r=Math.max(...box.map(p=>p[a]))-Math.min(...box.map(p=>p[a]));if(r>range){range=r;best=n;axis=a}}});if(best<0)break;let box=boxes.splice(best,1)[0].sort((a,b)=>a[axis]-b[axis]),mid=box.length>>1;boxes.push(box.slice(0,mid),box.slice(mid));}
+   const palette=boxes.map(box=>[0,1,2].map(a=>Math.round(box.reduce((s,p)=>s+p[a],0)/box.length)));while(palette.length<16)palette.push(palette[0]);
+   const b=new Uint8Array(1584);palette.forEach((p,i)=>b.set(p,i*3));pixels.forEach((p,i)=>{let k=0,d=Infinity;palette.forEach((q,j)=>{let v=p.reduce((s,c,a)=>s+(c-q[a])**2,0);if(v<d){d=v;k=j}});b[48+(i>>1)]|=k<<(i%2?0:4)});return btoa(String.fromCharCode(...b));
+  }finally{URL.revokeObjectURL(url)}
+ }
+ return {valid,decode,paint,convert};
+})();
+</script>
+<script>
 function drawWaves(){const c=document.querySelector('#waves'),g=c.getContext('2d');c.width=innerWidth;c.height=innerHeight;for(let i=0;i<55;i++){g.beginPath();g.strokeStyle=i%6?'#224cbb23':'#df765d55';for(let x=0;x<=c.width+6;x+=6){const y=c.height*(i/55)+Math.sin(x/118+i*.12)*32+Math.cos(x/220+i*.1)*45;if(x===0)g.moveTo(x,y);else g.lineTo(x,y)}g.stroke()}}drawWaves();addEventListener('resize',drawWaves);
 </script>
 <header class="mast">
@@ -141,7 +161,7 @@ function drawWaves(){const c=document.querySelector('#waves'),g=c.getContext('2d
         <p id="compose-error" class="error" role="alert" hidden></p>
       </form>
     </section>
-    <footer>留言记录保存在当前浏览器。</footer>
+    <footer><button id="choose-picture" class="text-button" type="button">选图 · 像素画预览</button> 留言记录保存在当前浏览器。</footer>
   </section>
   <noscript>请开启 JavaScript 后使用口袋信箱。</noscript>
 </main>
@@ -160,7 +180,7 @@ function drawWaves(){const c=document.querySelector('#waves'),g=c.getContext('2d
     return p && p.v === 1 && p.from === from && idPattern.test(p.id) &&
       Number.isSafeInteger(p.ts) && p.ts > 0 && p.ts <= 8640000000000000 &&
       ((p.kind === 'msg' && typeof p.text === 'string' && p.text.trim() &&
-        enc.encode(p.text).length <= 280) || (p.kind === 'ack' && idPattern.test(p.ref)));
+        enc.encode(p.text).length <= 280 && (p.image===undefined || PocketPixels.valid(p.image))) || (p.kind === 'ack' && idPattern.test(p.ref)));
   }
   function b64(bytes) { return btoa(String.fromCharCode(...bytes)); }
   async function request(url, options, read) {
@@ -187,7 +207,7 @@ function drawWaves(){const c=document.querySelector('#waves'),g=c.getContext('2d
     const inbox = origin+'/'+topic+role;
     async function unpack(line) {
       if (line.event !== 'message' || line.topic !== topic+role || typeof line.message !== 'string' ||
-          !line.message.startsWith('PL1.') || line.message.length > 3500) return null;
+          !line.message.startsWith('PL1.') || line.message.length > 4096) return null;
       try {
         const data = Uint8Array.from(atob(line.message.slice(4)), c => c.charCodeAt(0));
         if (data.length <= 28) return null;
@@ -508,6 +528,7 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
       const ours=msg.from==='web';
       const li=node('li',ours?'letter ours':'letter');
       li.append(node('p',null,msg.text));
+      if(msg.image && PocketPixels.valid(msg.image)) {const picture=node('canvas');picture.setAttribute('role','img');picture.setAttribute('aria-label','320×240 像素图片');picture.style.cssText='width:100%;max-width:320px;height:auto;image-rendering:pixelated;border-radius:8px';PocketPixels.paint(picture,msg.image);li.append(picture);}
       const meta=node('div','meta');
       const sender=node('span',null,ours?'本机':'ESP32');
       const date=node('time',null,timeFormat.format(msg.ts));
@@ -555,6 +576,7 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
           for(const item of batch.messages){
             if(item.from!=='device') continue;
             if(item.kind==='ack'){
+              if(item.pixels==='PLPIX1')state.pixels='PLPIX1';
               const ours=seen.get(item.ref);
               if(ours?.from==='web'){
                 ours.status='delivered';
@@ -637,6 +659,28 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
       s.flushBusy=false; connection(s); planFlush(s,delay);
     }
   }
+  async function sendPicture(image){
+    const s=current;if(!s||!PocketPixels.valid(image))throw Error('请先打开信箱并选择图片');
+    const capability=await roomState(s.key);if(capability.pixels!=='PLPIX1')throw Error('设备尚未确认支持图片，请先更新固件并发送一条文字。');
+    const p=make('msg',{text:'[像素图片]',image});
+    const state=await roomState(s.key,st=>{st.messages.push({...p,status:'queued'});addToOutbox(st,p);});
+    if(active(s)){render(s,state,true);saved(s);planFlush(s,0);}
+  }
+  // Kept private until the matching CoreS3 firmware has been installed and tested.
+  const pictureFile=document.createElement('input');pictureFile.type='file';pictureFile.accept='image/*';
+  $('choose-picture').onclick=()=>pictureFile.click();
+  pictureFile.onchange=async()=>{
+    if(!pictureFile.files[0])return;
+    const dialog=document.createElement('dialog');dialog.style.cssText='width:min(90vw,360px);padding:16px;border:0;border-radius:18px;max-height:90dvh;overflow:auto';
+    const title=node('h2',null,'像素画预览'),note=node('p',null,'正在处理图片…'),picture=node('canvas'),close=node('button','secondary','关闭');
+    picture.style.cssText='width:100%;height:auto;image-rendering:pixelated';close.type='button';close.onclick=()=>dialog.close();
+    dialog.append(title,note,picture,close);document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
+    try{const data=await PocketPixels.convert(pictureFile.files[0]);PocketPixels.paint(picture,data);note.textContent='320×240 · 16 色像素画。CoreS3 需要安装图片版固件，当前仅供预览。';const save=node('a','secondary','保存图片');save.href=picture.toDataURL('image/png');save.download='口袋像素画.png';dialog.insertBefore(save,close);
+    const room=current?await roomState(current.key):null;
+    if(room?.pixels==='PLPIX1'){note.textContent='320×240 · 16 色像素画。发送后会保存到双方信箱。';const send=node('button','primary','发送图片');send.type='button';send.onclick=async()=>{send.disabled=true;try{await sendPicture(data);dialog.close()}catch(e){note.textContent=e.message;send.disabled=false}};dialog.insertBefore(send,close);}
+    else note.textContent='320×240 · 16 色像素画。设备尚未确认支持图片：安装新版固件后，先发送一条文字并收到设备回执，即可解锁发送。';}catch(e){note.textContent=e.message;}
+    finally{pictureFile.value='';}
+  };
   async function send(){
     const s=current;
     const raw=$('text').value;
@@ -790,7 +834,7 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
     const ids=new Set();
     const messages=raw.room.messages.map(m=>{
       if(!validId(m.id)||ids.has(m.id)||m.v!==1||m.kind!=='msg'||!['web','device'].includes(m.from)||!Number.isSafeInteger(m.ts)||m.ts<=0||m.ts>8640000000000000||typeof m.text!=='string'||!m.text.trim()||new TextEncoder().encode(m.text).length>280||!(m.from==='device'?m.status==='received':['queued','sent','delivered'].includes(m.status))) throw Error('备份包含无效或重复消息，未导入任何数据。');
-      ids.add(m.id);return {v:1,kind:'msg',id:m.id,from:m.from,ts:m.ts,text:m.text,status:m.status};
+      ids.add(m.id);if(m.image!==undefined&&!PocketPixels.valid(m.image))throw Error('图片格式无效');return {v:1,kind:'msg',id:m.id,from:m.from,ts:m.ts,text:m.text,status:m.status,...(m.image?{image:m.image}:{})};
     });
     // Preserve a bounded original cursor. It is consumed by the unchanged relay parser.
     const cursor=typeof raw.room.cursor==='string'&&raw.room.cursor.length<1000000?raw.room.cursor:'';
@@ -802,7 +846,7 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
     let added=0;
     for(const m of incoming.messages){
       const old=seen.get(m.id);
-      if(old){if(old.text!==m.text||old.from!==m.from||old.ts!==m.ts)throw Error('同一消息的内容冲突，已取消导入。');}
+      if(old){if(old.text!==m.text||old.from!==m.from||old.ts!==m.ts||old.image!==m.image)throw Error('同一消息的内容冲突，已取消导入。');}
       else {target.messages.push(m);seen.set(m.id,m);added++;}
     }
     target.messages.sort((a,b)=>a.ts-b.ts);
