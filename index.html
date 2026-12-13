@@ -89,7 +89,7 @@ body:has(#inbox:not([hidden])) main {width:100%;padding:0;min-height:0;flex:1;di
 
 
 
-</head>
+<style>#inbox-title{display:flex;align-items:center;gap:12px;white-space:nowrap}#inbox-title a{display:inline-flex;align-items:center;min-height:44px;font-size:14px;color:var(--blue);text-decoration:underline;text-underline-offset:4px}#inbox .inbox-heading{gap:4px}#inbox #pair-toggle{padding-inline:6px}.meta{flex-wrap:wrap}.meta span:first-child{font-weight:650;color:var(--blue)}.letter[data-device="965"] .meta span:first-child{color:#08645f}</style></head>
 <body><canvas id="waves" aria-hidden="true"></canvas><script>/* PLPIX1: 64x48 indexed pixels, 16 RGB colors, enlarged exactly 5x to 320x240. */
 window.PocketPixels = (() => {
  const valid = s => typeof s==='string' && /^[A-Za-z0-9+/]{2112}$/.test(s);
@@ -115,7 +115,7 @@ function drawWaves(){const c=document.querySelector('#waves'),g=c.getContext('2d
 </script>
 <header class="mast">
   <a class="brand" href="https://pocket-link-pager.sapphylance.chatgpt.site/" aria-label="口袋信箱首页"><i class="brand-icon" aria-hidden="true"></i><span lang="en">Pocket Link</span></a>
-  <div class="mast-right"><a class="install" href="https://pocket-link-pager.sapphylance.chatgpt.site/device.html">独立版安装</a><span class="status" id="status" role="status"><i></i><span>尚未配对</span></span></div>
+  <div class="mast-right"><a class="install" href="./965.html">965 信箱</a><span class="status" id="status" role="status"><i></i><span>尚未配对</span></span></div>
 </header>
 <main>
   <section id="welcome" aria-labelledby="welcome-title">
@@ -140,7 +140,7 @@ function drawWaves(){const c=document.querySelector('#waves'),g=c.getContext('2d
     </div>
   </section>
   <section id="inbox" aria-labelledby="inbox-title" hidden>
-    <div class="intro inbox-heading"><div><h1 id="inbox-title">口袋信箱</h1><p id="short-key"></p></div><button class="secondary" id="pair-toggle" aria-expanded="false" aria-controls="pair-info" type="button">配对设置</button></div>
+    <div class="intro inbox-heading"><div><h1 id="inbox-title"><span>发给 ESP</span><a href="./965.html">切到 965</a></h1><p id="short-key"></p></div><button class="secondary" id="pair-toggle" aria-expanded="false" aria-controls="pair-info" type="button">配对设置</button></div>
     <section id="pair-info" class="pair-info" aria-labelledby="pair-title" hidden>
       <div><h2 id="pair-title">连接ESP</h2><p>在ESP的信箱里选择四位配对，然后输入下方数字。</p></div>
       <div class="pin-row"><output id="pair-pin" aria-label="四位配对码" hidden></output><button id="issue-pin" class="primary" type="button">生成四位配对码</button></div>
@@ -156,8 +156,8 @@ function drawWaves(){const c=document.querySelector('#waves'),g=c.getContext('2d
       <div class="log-scroll" id="scroll"><div class="empty" id="empty"><span class="empty-envelope" aria-hidden="true"></span><strong>还没有留言</strong><p>在下方写下第一条，ESP32 收到后会回执。</p></div><ol id="messages" aria-label="留言记录"></ol></div>
       <form id="compose" class="compose">
         <label for="text">写给 ESP32</label>
-        <textarea id="text" placeholder="想给设备留句话？" rows="2" aria-describedby="byte-count compose-error"></textarea>
-        <div class="compose-bottom"><span id="byte-count">0 / 280 字节</span><button id="send" class="primary" type="submit" disabled>发送留言</button></div>
+        <textarea id="text" placeholder="写给 ESP…" rows="2" aria-describedby="byte-count compose-error"></textarea>
+        <div class="compose-bottom"><span id="byte-count">0 / 280 字节</span><button id="send" class="primary" type="submit" disabled>发给 ESP</button></div>
         <p id="compose-error" class="error" role="alert" hidden></p>
       </form>
     </section>
@@ -341,7 +341,26 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
   const timeFormat = new Intl.DateTimeFormat('zh-CN', {
     month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false
   });
-  let current = null;
+  const own='ESP', other='965', peerKey='pocket-link-965:active-v1';
+  let current=null,peer=null, linking=0;
+
+  function linkedKey(){
+    try { const key=localStorage.getItem(peerKey);return key && keyFormat.test(key)?key:null; } catch{return null}
+  }
+  function detach(){++linking;clearTimers(peer);peer=null}
+  async function syncPeer(){
+    const s=current,key=linkedKey();
+    if(!s || (peer && key===peer.key))return;
+    detach();
+    if(!key || key===s.key)return;
+    const ticket=linking;
+    try{
+      const relay=await PagerRelay.open(key,'web');
+      if(ticket!==linking || current!==s || key!==linkedKey())return;
+      peer={key,relay,failures:0};
+      planPoll(peer,0);planFlush(peer,0);
+    }catch{$('log-title').textContent=other+' 暂时无法连接'}
+  }
   let version = 0;
   let openingDb;
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('pocket-link-v1') : null;
@@ -427,7 +446,7 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
   function welcome() {
     ++version;
     clearTimers(current);
-    current = null;
+    detach(); current = null;
     remember('');
     $('text').value = '';
     $('key-input').value = '';
@@ -447,6 +466,7 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
       return;
     }
     try {
+      if(key===linkedKey()){setMessage('welcome-error','这是另一台设备正在用的密钥，请为 '+own+' 单独创建信箱。');return;}
       const relay = await window.PagerRelay.open(key, 'web');
       const state = await roomState(key);
       if (version !== ticket) return;
@@ -464,7 +484,7 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
       $('copy-info').textContent = '';
       setMessage('compose-error','');
       settings(showKey);
-      remember(key);
+      detach(); remember(key); syncPeer();
       updateComposer();
       render(s,state,true);
       connection(s);
@@ -486,6 +506,7 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
   }
   function saved(s) {
     channel?.postMessage({key:s.key});
+    if(!channel)try{localStorage.setItem('pl-refresh',String(Date.now()))}catch{}
   }
   async function refresh(s, scrollToEnd=false) {
     try {
@@ -508,14 +529,32 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
     if (text !== undefined) el.textContent = text;
     return el;
   }
-  function render(s,state,scrollToEnd=false) {
+  async function render(s,state,scrollToEnd=false) {
+    if(s===peer){if(current)refresh(current);return}
+    if(current!==s)return;
+    const sequence=s.renderSeq=(s.renderSeq||0)+1;
+    s.jump=s.jump||scrollToEnd;
+    const key=linkedKey();
+    const rows=state.messages.map(m=>({...m,device:own}));
+    if(key && key!==s.key){
+      try{
+        const shared=await roomState(key);
+        if(current!==s || s.renderSeq!==sequence || linkedKey()!==key)return;
+        for(const m of shared.messages)rows.push({...m,device:other});
+      }catch{if(current!==s || s.renderSeq!==sequence)return;s.diskError=true;connection(s)}
+    }
+    rows.sort((a,b)=>a.ts-b.ts||a.device.localeCompare(b.device));
+    $('log-title').textContent=key?'ESP 与 965 · 全部留言':'往来留言';
+    draw(s,{messages:rows},s.jump);s.jump=false;
+  }
+  function draw(s,state,scrollToEnd=false) {
     if (!active(s)) return;
     const list = $('messages'), panel = $('scroll');
     const nearEnd = panel.scrollHeight-panel.scrollTop-panel.clientHeight<62;
     const oldHeight = panel.scrollHeight;
     const messages = state.messages;
     // A successful poll may yield no new messages. Keep focus and scroll intact.
-    const stamp = JSON.stringify([s.visible,messages.length,messages.slice(-s.visible).map(m=>[m.id,m.status])]);
+    const stamp = JSON.stringify([s.visible,messages.length,messages.slice(-s.visible).map(m=>[m.device,m.id,m.status])]);
     if (s.stamp === stamp) return;
     s.stamp = stamp;
     const fragment = document.createDocumentFragment();
@@ -530,14 +569,14 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
       li.append(node('p',null,msg.text));
       if(msg.image && PocketPixels.valid(msg.image)) {const picture=node('canvas');picture.setAttribute('role','img');picture.setAttribute('aria-label','320×240 像素图片');picture.style.cssText='width:100%;max-width:320px;height:auto;image-rendering:pixelated;border-radius:8px';PocketPixels.paint(picture,msg.image);li.append(picture);}
       const meta=node('div','meta');
-      const sender=node('span',null,ours?'本机':'ESP32');
+      li.dataset.device=msg.device;const sender=node('span',null,ours?'我 → '+msg.device:msg.device);
       const date=node('time',null,timeFormat.format(msg.ts));
       date.dateTime = new Date(msg.ts).toISOString();
       meta.append(sender,date);
       if (ours) {
-        const labels={queued:'待发送',sent:'已发出 · 待回执',delivered:'ESP 已收到'};
+        const labels={queued:'待发送',sent:msg.device==='965'?'已发出':'已发出 · 待回执',delivered:'已收到'};
         meta.append(node('span',null,labels[msg.status] || '待发送'));
-        if(msg.status==='sent'){
+        if(msg.device===own && msg.status==='sent'){
           const retry=node('button','text-button','重发');
           retry.type='button';
           retry.setAttribute('aria-label','重新发送这条留言');
@@ -553,21 +592,23 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
     if (s.expanded) { panel.scrollTop += panel.scrollHeight-oldHeight; s.expanded=false; }
     else if(scrollToEnd || nearEnd) panel.scrollTop=panel.scrollHeight;
   }
+  function running(s){return active(s)||(s===peer && s.key===linkedKey())}
   function planPoll(s,ms) {
-    if (!active(s)) return;
+    if (!running(s)) return;
     clearTimeout(s.pollTimer);
     s.pollTimer=setTimeout(()=>poll(s),ms);
   }
   async function poll(s) {
-    if (!active(s) || s.pollBusy) return;
+    if (!running(s) || s.pollBusy) return;
+    if(document.hidden){planPoll(s,normalPoll);return}
     if (!navigator.onLine) {connection(s);planPoll(s,normalPoll);return;}
     s.pollBusy=true;
     let delay=normalPoll;
     try {
       const start = await roomState(s.key);
-      if (!active(s)) return;
+      if (!running(s)) return;
       const batch = await s.relay.poll(start.cursor);
-      if (!active(s)) return;
+      if (!running(s)) return;
       if(batch.cursor!==start.cursor || batch.messages.length) {
         const next=await roomState(s.key, state=>{
           // Another tab may already have committed the same batch and cursor.
@@ -596,7 +637,7 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
           // Messages, outgoing receipts, and cursor advance in one transaction.
           state.cursor=batch.cursor;
         });
-        if(!active(s)) return;
+        if(!running(s)) return;
         render(s,next);
         saved(s);
         planFlush(s,0);
@@ -608,16 +649,16 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
     }finally{
       s.pollBusy=false;
       connection(s);
-      if(active(s)) planPoll(s,delay);
+      if(running(s)) planPoll(s,delay);
     }
   }
   function planFlush(s,ms){
-    if(!active(s) || s.flushBusy) return;
+    if(!running(s) || s.flushBusy) return;
     clearTimeout(s.flushTimer);
     s.flushTimer=setTimeout(()=>flush(s),ms);
   }
   async function flush(s){
-    if(!active(s)||s.flushBusy) return;
+    if(!running(s)||s.flushBusy) return;
     if(!navigator.onLine){connection(s);planFlush(s,normalPoll);return;}
     s.flushBusy=true;
     let delay=normalPoll, claimed;
@@ -632,7 +673,7 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
         state.nextSend=now+5100;
         claimed=task.payload;
       });
-      if(!claimed || !active(s)) return;
+      if(!claimed || !running(s)) return;
       let err;
       try { await s.relay.send(claimed); } catch(e) {err=e;}
       const state=await roomState(s.key,st=>{
@@ -650,7 +691,7 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
           delay=5100;
         }
       });
-      if(!active(s)) return;
+      if(!running(s)) return;
       s.sendError=err ? networkError(err) : '';
       render(s,state); saved(s);
     }catch{
@@ -787,7 +828,14 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
   $('compose').onsubmit=e=>{e.preventDefault();send();};
   window.addEventListener('offline',()=>{if(current) connection(current);});
   window.addEventListener('online',()=>{if(current){connection(current);planPoll(current,0);planFlush(current,0);}});
-  channel?.addEventListener('message',e=>{if(current?.key===e.data?.key) refresh(current);});
+  function reread(){
+    if(!current)return;
+    syncPeer();refresh(current);
+  }
+  channel?.addEventListener('message',e=>{if(current && [current.key,linkedKey()].includes(e.data?.key))reread()});
+  window.addEventListener('storage',e=>{if(e.key===peerKey||e.key==='pl-refresh'||e.key===null)reread()});
+  window.addEventListener('pageshow',reread);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)reread()});
   let remembered;
   try{remembered=localStorage.getItem(lastKey);}catch{}
   if(remembered && keyFormat.test(remembered)) enter(remembered,false);
@@ -865,6 +913,7 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
         r.onsuccess=()=>{try{result=merge(r.result,incoming);store.put(result.target);}catch(e){error=e;tx.abort();}};
         tx.oncomplete=()=>resolve(result.added);tx.onabort=tx.onerror=()=>reject(error||tx.error||Error('导入失败。'));
       });
+      if(typeof BroadcastChannel==='function'){const c=new BroadcastChannel('pocket-link-v1');c.postMessage({key:incoming.key});c.close()}
       notice.textContent='已保存 '+added+' 条新记录。再次导入不会重复添加。'+(queued?' 原待发送记录不会自动补发。':'');
       const open=document.createElement('button');open.type='button';open.className='secondary';open.textContent='打开导入的信箱';
       open.onclick=()=>{document.getElementById('key-input').value=incoming.key;document.getElementById('join-form').requestSubmit();};
