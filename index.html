@@ -169,7 +169,7 @@ function drawWaves(){const c=document.querySelector('#waves'),g=c.getContext('2d
 /* Pocket Link wire format v1. No pairing secret, message text or credentials in URLs. */
 (() => {
   'use strict';
-  const origin = 'https://ntfy.sh';
+  const origin = 'https://pocketlink-dff.pages.dev';
   const enc = new TextEncoder();
   const dec = new TextDecoder('utf-8', {fatal:true});
   const hex = a => [...a].map(n => n.toString(16).padStart(2,'0')).join('');
@@ -232,7 +232,7 @@ function drawWaves(){const c=document.querySelector('#waves'),g=c.getContext('2d
       if (cursor && cursor.startsWith('{')) {
         try {
           const c = JSON.parse(cursor);
-          if (Number.isSafeInteger(c.t) && Array.isArray(c.ids)) {
+          if (c.cloud===1 && Number.isSafeInteger(c.t) && Array.isArray(c.ids)) {
             newest = c.t;
             known = new Map(c.ids);
           }
@@ -265,7 +265,7 @@ function drawWaves(){const c=document.querySelector('#waves'),g=c.getContext('2d
           if (done) break;
         }
         await consume(remaining);
-        const checkpoint = changed ? JSON.stringify({t:newest,ids:[...known].filter(([,t])=>t>=newest-5)}) : cursor;
+        const checkpoint = changed ? JSON.stringify({cloud:1,t:newest,ids:[...known].filter(([,t])=>t>=newest-5)}) : cursor;
         return {messages,cursor:checkpoint};
       });
     }
@@ -312,7 +312,7 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
     const controller=new AbortController();
     const timeout=setTimeout(()=>controller.abort(),16000);
     try{
-      const res=await fetch('https://ntfy.sh/'+topic,{method:'POST',headers:{'Content-Type':'text/plain'},body,
+      const res=await fetch('https://pocketlink-dff.pages.dev/'+topic,{method:'POST',headers:{'Content-Type':'text/plain'},body,
         mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',signal:controller.signal});
       if(res.status===429) throw new Error('中转服务暂时限流，请稍后再试。');
       if(!res.ok) throw new Error('配对邀请发送失败，请检查网络后重试。');
