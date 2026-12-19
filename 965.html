@@ -89,7 +89,15 @@ body:has(#inbox:not([hidden])) main {width:100%;padding:0;min-height:0;flex:1;di
 
 
 
-<style>#choose-picture{display:none!important}#pair-toggle,#issue-pin,#create{min-height:44px}#pair-toggle,#create,#send{background:#08645f;color:white}#pair-pin{font-variant-numeric:tabular-nums}</style><style>#inbox-title{display:flex;align-items:center;gap:12px;white-space:nowrap}#inbox-title a{display:inline-flex;align-items:center;min-height:44px;font-size:14px;color:var(--blue);text-decoration:underline;text-underline-offset:4px}#inbox .inbox-heading{gap:4px}#inbox #pair-toggle{padding-inline:6px}.meta{flex-wrap:wrap}.meta span:first-child{font-weight:650;color:var(--blue)}.letter[data-device="965"] .meta span:first-child{color:#08645f}</style></head>
+<style>#choose-picture{display:none!important}#pair-toggle,#issue-pin,#create{min-height:44px}#pair-toggle,#create,#send{background:#08645f;color:white}#pair-pin{font-variant-numeric:tabular-nums}</style><style>#inbox-title{display:flex;align-items:center;gap:12px;white-space:nowrap}#inbox-title a{display:inline-flex;align-items:center;min-height:44px;font-size:14px;color:var(--blue);text-decoration:underline;text-underline-offset:4px}#inbox .inbox-heading{gap:4px}#inbox #pair-toggle{padding-inline:6px}.meta{flex-wrap:wrap}.meta span:first-child{font-weight:650;color:var(--blue)}.letter[data-device="965"] .meta span:first-child{color:#08645f}</style><style>
+#inbox #byte-count{grid-column:1;align-self:center}
+#inbox #both{grid-column:1/-1;grid-row:2;justify-self:end;min-height:38px;padding:4px 9px;font-size:13px;border:1px solid #abbcd1;border-radius:12px;background:white;color:#264265}
+#inbox #both[aria-pressed=true]{background:#164c98;color:white;border-color:#164c98}
+#inbox #both[aria-pressed=true]::before{content:"✓ "}
+#inbox .compose{padding-block:7px 3px}
+#inbox #byte-count{pointer-events:none}
+@media(max-width:350px){#inbox #both{font-size:12px;padding-inline:5px}#inbox #byte-count{font-size:11px}}
+</style></head>
 <body><canvas id="waves" aria-hidden="true"></canvas><script>/* PLPIX1: 64x48 indexed pixels, 16 RGB colors, enlarged exactly 5x to 320x240. */
 window.PocketPixels = (() => {
  const valid = s => typeof s==='string' && /^[A-Za-z0-9+/]{2112}$/.test(s);
@@ -157,7 +165,7 @@ function drawWaves(){const c=document.querySelector('#waves'),g=c.getContext('2d
       <form id="compose" class="compose">
         <label for="text">写给 佳明 965</label>
         <textarea id="text" placeholder="写给 965…" rows="2" aria-describedby="byte-count compose-error"></textarea>
-        <div class="compose-bottom"><span id="byte-count">0 / 280 字节</span><button id="send" class="primary" type="submit" disabled>发给 965</button></div>
+        <div class="compose-bottom"><button id="both" type="button" aria-pressed="false">同时发给 ESP 和 965</button><span id="byte-count">0 / 280 字节</span><button id="send" class="primary" type="submit" disabled>发给 965</button></div>
         <p id="compose-error" class="error" role="alert" hidden></p>
       </form>
     </section>
@@ -347,7 +355,22 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
   function linkedKey(){
     try { const key=localStorage.getItem(peerKey);return key && keyFormat.test(key)?key:null; } catch{return null}
   }
-  function detach(){++linking;clearTimers(peer);peer=null}
+  let dual=false;
+  function target(on){
+    dual=on;if(current)current.targetError=false;
+    $('both').setAttribute('aria-pressed',String(on));
+    $('send').textContent=on?'双发':'发给 '+own;
+    $('text').placeholder=on?'写给 ESP 和 965…':'写给 '+own+'…';
+    $('inbox-title').firstElementChild.textContent=on?'ESP + 965':'发给 '+own;
+    $('choose-picture').disabled=on;
+  }
+  $('both').onclick=()=>{
+    if(!dual && (!peer||peer.key!==linkedKey())){
+      setMessage('compose-error','请先在当前浏览器打开 '+other+' 的原信箱，再选择双发。');syncPeer();return;
+    }
+    target(!dual);updateComposer();
+  };
+  function detach(){if(!current || !dual)target(false);else if(dual){current.targetError=true;updateComposer();}++linking;clearTimers(peer);peer=null}
   async function syncPeer(){
     const s=current,key=linkedKey();
     if(!s || (peer && key===peer.key))return;
@@ -484,7 +507,7 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
       $('copy-info').textContent = '';
       setMessage('compose-error','');
       settings(showKey);
-      detach(); remember(key); syncPeer();
+      target(false);detach(); remember(key); syncPeer();
       updateComposer();
       render(s,state,true);
       connection(s);
@@ -520,8 +543,9 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
     $('byte-count').textContent = size + ' / 280 字节';
     $('byte-count').classList.toggle('too-long',size>280);
     $('text').setAttribute('aria-invalid',String(size>280));
-    $('send').disabled = !text.trim() || size>280 || !!current?.composing;
-    setMessage('compose-error',size>280 ? '留言超过 280 字节，请缩短后发送。' : '');
+    $('both').disabled=!!current?.composing;
+    $('send').disabled = !text.trim() || size>280 || !!current?.composing || !!current?.targetError;
+    setMessage('compose-error',current?.targetError?'信箱已切换，请取消双发后重新选择。':size>280 ? '留言超过 280 字节，请缩短后发送。' : '');
   }
   function node(tag,cls,text) {
     const el = document.createElement(tag);
@@ -545,7 +569,18 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
     }
     rows.sort((a,b)=>a.ts-b.ts||a.device.localeCompare(b.device));
     $('log-title').textContent=key?'ESP 与 965 · 全部留言':'往来留言';
-    draw(s,{messages:rows},s.jump);s.jump=false;
+    const groups=new Map(),timeline=[];
+    for(const row of rows){
+      if(row.from==='web' && !row.image){
+        const first=groups.get(row.id);
+        if(first && first.device!==row.device && first.ts===row.ts && first.text===row.text){
+          first.devices={[first.device]:first.status,[row.device]:row.status};continue;
+        }
+        groups.set(row.id,row);
+      }
+      timeline.push(row);
+    }
+    draw(s,{messages:timeline},s.jump);s.jump=false;
   }
   function draw(s,state,scrollToEnd=false) {
     if (!active(s)) return;
@@ -554,7 +589,7 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
     const oldHeight = panel.scrollHeight;
     const messages = state.messages;
     // A successful poll may yield no new messages. Keep focus and scroll intact.
-    const stamp = JSON.stringify([s.visible,messages.length,messages.slice(-s.visible).map(m=>[m.device,m.id,m.status])]);
+    const stamp = JSON.stringify([s.visible,messages.length,messages.slice(-s.visible).map(m=>[m.device,m.id,m.status,m.devices])]);
     if (s.stamp === stamp) return;
     s.stamp = stamp;
     const fragment = document.createDocumentFragment();
@@ -569,11 +604,16 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
       li.append(node('p',null,msg.text));
       if(msg.image && PocketPixels.valid(msg.image)) {const picture=node('canvas');picture.setAttribute('role','img');picture.setAttribute('aria-label','320×240 像素图片');picture.style.cssText='width:100%;max-width:320px;height:auto;image-rendering:pixelated;border-radius:8px';PocketPixels.paint(picture,msg.image);li.append(picture);}
       const meta=node('div','meta');
-      li.dataset.device=msg.device;const sender=node('span',null,ours?'我 → '+msg.device:msg.device);
+      li.dataset.device=msg.device;const sender=node('span',null,msg.devices?'我 → ESP + 965':ours?'我 → '+msg.device:msg.device);
       const date=node('time',null,timeFormat.format(msg.ts));
       date.dateTime = new Date(msg.ts).toISOString();
       meta.append(sender,date);
-      if (ours) {
+      if(msg.devices){
+        for(const d of ['ESP','965']){
+          const status=msg.devices[d];
+          meta.append(node('span',null,d+' '+(status==='delivered'?'已收到':status==='sent'?'已发出':'待发送')));
+        }
+      }else if (ours) {
         const labels={queued:'待发送',sent:msg.device==='965'?'已发出':'已发出 · 待回执',delivered:'已收到'};
         meta.append(node('span',null,labels[msg.status] || '待发送'));
         if(msg.device===own && msg.status==='sent'){
@@ -722,18 +762,42 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
     else note.textContent='320×240 · 16 色像素画。设备尚未确认支持图片：安装新版固件后，先发送一条文字并收到设备回执，即可解锁发送。';}catch(e){note.textContent=e.message;}
     finally{pictureFile.value='';}
   };
+  async function enqueueBoth(s,second,p){
+    const db=await database();
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction('boxes','readwrite'),store=tx.objectStore('boxes');
+      let primary;
+      tx.onabort=()=>reject(tx.error||Error('未保存'));
+      tx.oncomplete=()=>resolve(primary);
+      for(const key of [s.key,second.key]){
+        const req=store.get(key);
+        req.onsuccess=()=>{
+          if(current!==s||second!==peer||linkedKey()!==second.key||s.key===second.key){tx.abort();return}
+          const st=req.result||{key,cursor:'',messages:[],outbox:[]};
+          st.messages.push({...p,status:'queued'});
+          addToOutbox(st,p);store.put(st);
+          if(key===s.key)primary=st;
+        };
+      }
+    });
+  }
   async function send(){
     const s=current;
     const raw=$('text').value;
     if(!s||s.composing||!raw.trim()||bytes.encode(raw).length>280) return;
     s.composing=true; updateComposer();
     try{
+      const second=dual?peer:null;
+      if(dual && (!second||linkedKey()!==second.key||s.key===second.key)){
+        s.targetError=true;return;
+      }
       const p=make('msg',{text:raw});
-      const state=await roomState(s.key,st=>{
+      const state=second?await enqueueBoth(s,second,p):await roomState(s.key,st=>{
         st.messages.push({...p,status:'queued'});
         addToOutbox(st,p);
       });
       if(!active(s)) return;
+      if(second){target(false);saved(second);planFlush(second,0)}
       if($('text').value===raw) $('text').value='';
       render(s,state,true); saved(s); planFlush(s,0);
       $('text').focus();
