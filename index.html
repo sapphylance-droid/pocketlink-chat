@@ -91,12 +91,12 @@ body:has(#inbox:not([hidden])) main {width:100%;padding:0;min-height:0;flex:1;di
 
 <style>#inbox-title{display:flex;align-items:center;gap:12px;white-space:nowrap}#inbox-title a{display:inline-flex;align-items:center;min-height:44px;font-size:14px;color:var(--blue);text-decoration:underline;text-underline-offset:4px}#inbox .inbox-heading{gap:4px}#inbox #pair-toggle{padding-inline:6px}.meta{flex-wrap:wrap}.meta span:first-child{font-weight:650;color:var(--blue)}.letter[data-device="965"] .meta span:first-child{color:#08645f}</style><style>
 #inbox #byte-count{grid-column:1;align-self:center}
-#inbox #both{grid-column:1/-1;grid-row:2;justify-self:end;min-height:38px;padding:4px 9px;font-size:13px;border:1px solid #abbcd1;border-radius:12px;background:white;color:#264265}
-#inbox #both[aria-pressed=true]{background:#164c98;color:white;border-color:#164c98}
-#inbox #both[aria-pressed=true]::before{content:"✓ "}
+
+
+
 #inbox .compose{padding-block:7px 3px}
 #inbox #byte-count{pointer-events:none}
-@media(max-width:350px){#inbox #both{font-size:12px;padding-inline:5px}#inbox #byte-count{font-size:11px}}
+@media(max-width:350px){#inbox #byte-count{font-size:11px}}
 </style><style>#hide-kb,.mobile-pic{display:none}
 @media(max-width:620px){
 html:has(#inbox:not([hidden])){background:#fff}
@@ -112,11 +112,11 @@ body:has(#inbox:not([hidden])) .mast{display:none}
 #inbox .compose{display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:7px 9px}
 #inbox .compose textarea{min-width:0;flex:1;height:44px;min-height:44px;padding:10px}
 #inbox #send{min-height:44px;font-size:14px;padding:0 12px;white-space:nowrap}
-#inbox #both{min-height:44px;font-size:14px;padding:0 8px}
-#inbox #both[aria-pressed=true]::before{content:""}
+
+
 #inbox #compose-error,#inbox #byte-count{width:100%}
 #inbox #byte-count:not(.near-limit){display:none}
-#inbox .mobile-pic:not([hidden]){display:grid;place-items:center;width:40px;min-height:44px;padding:0}
+#inbox .mobile-pic:not([hidden]){display:grid;place-items:center;width:44px;min-height:44px;padding:0}
 #inbox #scroll{overscroll-behavior-y:contain;overflow-y:auto;touch-action:pan-y pinch-zoom;padding:8px 12px}
 #inbox #messages{gap:10px}
 html.typing #inbox .paper-head{display:none}
@@ -193,7 +193,7 @@ function drawWaves(){const c=document.querySelector('#waves'),g=c.getContext('2d
       <form id="compose" class="compose">
         <label for="text">写给 ESP32</label>
         <textarea id="text" placeholder="写给 ESP…" rows="2" aria-describedby="byte-count compose-error"></textarea>
-        <div class="compose-bottom"><button id="both" type="button" aria-pressed="false">同时发给 ESP 和 965</button><span id="byte-count">0 / 280 字节</span><button id="send" class="primary" type="submit" disabled>发给 ESP</button></div>
+        <div class="compose-bottom"><span id="byte-count">0 / 280 字节</span><button id="send" class="primary" type="submit" disabled>发给 ESP</button></div>
         <p id="compose-error" class="error" role="alert" hidden></p>
       </form>
     </section>
@@ -386,25 +386,17 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
   let dual=false;
   function target(on){
     dual=on;if(current)current.targetError=false;
-    $('both').setAttribute('aria-pressed',String(on));
     $('send').textContent=on?'发送':'发给 '+own;
     $('text').placeholder=on?'写给 ESP 和 965…':'写给 '+own+'…';
     $('inbox-title').firstElementChild.textContent=on?'ESP + 965':'发给 '+own;
-    $('both').title=on?'点击后下一条仅发给 '+own:'同时发给 ESP 和 965';
   }
-  $('both').onclick=()=>{
-    if(!dual && (!peer||peer.key!==linkedKey())){
-      setMessage('compose-error','请先在当前浏览器打开 '+other+' 的原信箱，再选择双发。');syncPeer();return;
-    }
-    target(!dual);updateComposer();
-  };
   function detach(){if(!current || !dual)target(false);else if(dual){current.targetError=true;updateComposer();}++linking;clearTimers(peer);peer=null}
   async function syncPeer(){
     const s=current,key=linkedKey();
     if(!s || (peer && key===peer.key))return;
     detach();
     if(!key || key===s.key)return;
-    if(!$('text').value && !s.composing)target(true);
+    target(true);
     updateComposer();
     const ticket=linking;
     try{
@@ -412,7 +404,7 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
       if(ticket!==linking || current!==s || key!==linkedKey())return;
       peer={key,relay,failures:0};updateComposer();
       planPoll(peer,0);planFlush(peer,0);
-    }catch{if(ticket===linking&&s===current){setMessage('compose-error',other+' 暂时无法连接，可取消双发。')}}
+    }catch{if(ticket===linking&&s===current){setMessage('compose-error',other+' 暂时无法连接，请刷新重试。')}}
   }
   let version = 0;
   let openingDb;
@@ -573,9 +565,8 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
     $('byte-count').textContent = size + ' / 280 字节';
     $('byte-count').classList.toggle('too-long',size>280);
     $('text').setAttribute('aria-invalid',String(size>280));
-    $('both').disabled=!!current?.composing;
     $('send').disabled = (dual&&!peer) || !text.trim() || size>280 || !!current?.composing || !!current?.targetError;
-    setMessage('compose-error',current?.targetError?'信箱已切换，请取消双发后重新选择。':size>280 ? '留言超过 280 字节，请缩短后发送。' : '');
+    setMessage('compose-error',current?.targetError?'信箱已切换，请刷新页面。':size>280 ? '留言超过 280 字节，请缩短后发送。' : '');
   }
   function node(tag,cls,text) {
     const el = document.createElement(tag);
@@ -770,14 +761,17 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
       s.flushBusy=false; connection(s); planFlush(s,delay);
     }
   }
-  async function sendPicture(image){
-    const s=current;if(!s||!PocketPixels.valid(image))throw Error('请先打开信箱并选择图片');
+  function espRoom(){
+    return own==='ESP'?current:(peer && peer.key===linkedKey()?peer:null);
+  }
+  async function sendPicture(image,s){
+    if(!s||s!==espRoom())throw Error('ESP 信箱已切换，请重新选图');
+    if(!s||!PocketPixels.valid(image))throw Error('请先打开信箱并选择图片');
     const capability=await roomState(s.key);if(capability.pixels!=='PLPIX1')throw Error('设备尚未确认支持图片，请先更新固件并发送一条文字。');
     const p=make('msg',{text:'[像素图片]',image});
     const state=await roomState(s.key,st=>{st.messages.push({...p,status:'queued'});addToOutbox(st,p);});
-    if(active(s)){render(s,state,true);saved(s);planFlush(s,0);}
+    if(s===espRoom()){render(current,await roomState(current.key),true);saved(s);planFlush(s,0);}
   }
-  // Kept private until the matching CoreS3 firmware has been installed and tested.
   const pictureFile=document.createElement('input');pictureFile.type='file';pictureFile.accept='image/*';
   $('choose-picture').onclick=()=>pictureFile.click();
   pictureFile.onchange=async()=>{
@@ -787,8 +781,8 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
     picture.style.cssText='width:100%;height:auto;image-rendering:pixelated';close.type='button';close.onclick=()=>dialog.close();
     dialog.append(title,note,picture,close);document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
     try{const data=await PocketPixels.convert(pictureFile.files[0]);PocketPixels.paint(picture,data);note.textContent='320×240 · 16 色像素画。CoreS3 需要安装图片版固件，当前仅供预览。';const save=node('a','secondary','保存图片');save.href=picture.toDataURL('image/png');save.download='口袋像素画.png';dialog.insertBefore(save,close);
-    const room=current?await roomState(current.key):null;
-    if(room?.pixels==='PLPIX1'){note.textContent='320×240 · 16 色像素画。图片仅发给 ESP。';const send=node('button','primary','仅发给 ESP');send.type='button';send.onclick=async()=>{send.disabled=true;try{await sendPicture(data);dialog.close()}catch(e){note.textContent=e.message;send.disabled=false}};dialog.insertBefore(send,close);}
+    const esp=espRoom();if(!esp)throw Error('请先连接 ESP 信箱');const room=await roomState(esp.key);
+    if(room?.pixels==='PLPIX1'){note.textContent='320×240 · 16 色像素画。图片仅发给 ESP。';const send=node('button','primary','发送');send.type='button';send.onclick=async()=>{send.disabled=true;try{await sendPicture(data,esp);dialog.close()}catch(e){note.textContent=e.message;send.disabled=false}};dialog.insertBefore(send,close);}
     else note.textContent='320×240 · 16 色像素画。设备尚未确认支持图片：安装新版固件后，先发送一条文字并收到设备回执，即可解锁发送。';}catch(e){note.textContent=e.message;}
     finally{pictureFile.value='';}
   };
@@ -941,8 +935,8 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
 </script>
 <script id="chat-viewport-layout">(()=>{
  const root=document.documentElement,v=window.visualViewport,m=matchMedia('(max-width:620px)');
- const el=id=>document.getElementById(id),log=el('scroll'),input=el('text'),inbox=el('inbox'),both=el('both'),status=el('status');
- const old=both.textContent,bar=document.querySelector('.mast-right');
+ const el=id=>document.getElementById(id),log=el('scroll'),input=el('text'),inbox=el('inbox'),status=el('status');
+ const bar=document.querySelector('.mast-right');
  const hide=document.createElement('button');hide.id='hide-kb';hide.className='text-button';hide.textContent='收起';hide.type='button';hide.setAttribute('aria-label','收起键盘');
  document.querySelector('.inbox-heading').append(hide);
  hide.onclick=()=>input.blur();
@@ -950,11 +944,9 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
  compact.innerHTML='<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="M4 18l5-5 3 3 4-5 5 6"/></svg>';
  compact.onclick=()=>pic.click();input.before(compact);
  new MutationObserver(()=>compact.disabled=pic.disabled).observe(pic,{attributes:true,attributeFilter:['disabled']});
- both.setAttribute('aria-label',old);
  const bytes=()=>el('byte-count').classList.toggle('near-limit',new TextEncoder().encode(input.value).length>=240);
  new MutationObserver(bytes).observe(el('byte-count'),{childList:true});
  function mode(){
-   both.textContent=m.matches?'双发':old;
    if(m.matches&&!inbox.hidden)el('count').before(status);else bar.append(status);
    if(!m.matches||inbox.hidden)root.classList.remove('typing');
    update();
