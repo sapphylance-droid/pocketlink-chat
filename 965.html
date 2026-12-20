@@ -387,10 +387,10 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
   function target(on){
     dual=on;if(current)current.targetError=false;
     $('both').setAttribute('aria-pressed',String(on));
-    $('send').textContent=on?'发给两台':'发给 '+own;
+    $('send').textContent=on?'发送':'发给 '+own;
     $('text').placeholder=on?'写给 ESP 和 965…':'写给 '+own+'…';
     $('inbox-title').firstElementChild.textContent=on?'ESP + 965':'发给 '+own;
-    $('choose-picture').disabled=on;
+    $('both').title=on?'点击后下一条仅发给 '+own:'同时发给 ESP 和 965';
   }
   $('both').onclick=()=>{
     if(!dual && (!peer||peer.key!==linkedKey())){
@@ -404,13 +404,15 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
     if(!s || (peer && key===peer.key))return;
     detach();
     if(!key || key===s.key)return;
+    if(!$('text').value && !s.composing)target(true);
+    updateComposer();
     const ticket=linking;
     try{
       const relay=await PagerRelay.open(key,'web');
       if(ticket!==linking || current!==s || key!==linkedKey())return;
-      peer={key,relay,failures:0};
+      peer={key,relay,failures:0};updateComposer();
       planPoll(peer,0);planFlush(peer,0);
-    }catch{$('log-title').textContent=other+' 暂时无法连接'}
+    }catch{if(ticket===linking&&s===current){setMessage('compose-error',other+' 暂时无法连接，可取消双发。')}}
   }
   let version = 0;
   let openingDb;
@@ -572,7 +574,7 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
     $('byte-count').classList.toggle('too-long',size>280);
     $('text').setAttribute('aria-invalid',String(size>280));
     $('both').disabled=!!current?.composing;
-    $('send').disabled = !text.trim() || size>280 || !!current?.composing || !!current?.targetError;
+    $('send').disabled = (dual&&!peer) || !text.trim() || size>280 || !!current?.composing || !!current?.targetError;
     setMessage('compose-error',current?.targetError?'信箱已切换，请取消双发后重新选择。':size>280 ? '留言超过 280 字节，请缩短后发送。' : '');
   }
   function node(tag,cls,text) {
@@ -786,7 +788,7 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
     dialog.append(title,note,picture,close);document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
     try{const data=await PocketPixels.convert(pictureFile.files[0]);PocketPixels.paint(picture,data);note.textContent='320×240 · 16 色像素画。佳明 965 需要安装图片版固件，当前仅供预览。';const save=node('a','secondary','保存图片');save.href=picture.toDataURL('image/png');save.download='口袋像素画.png';dialog.insertBefore(save,close);
     const room=current?await roomState(current.key):null;
-    if(room?.pixels==='PLPIX1'){note.textContent='320×240 · 16 色像素画。发送后会保存到双方信箱。';const send=node('button','primary','发送图片');send.type='button';send.onclick=async()=>{send.disabled=true;try{await sendPicture(data);dialog.close()}catch(e){note.textContent=e.message;send.disabled=false}};dialog.insertBefore(send,close);}
+    if(room?.pixels==='PLPIX1'){note.textContent='320×240 · 16 色像素画。图片仅发给 ESP。';const send=node('button','primary','仅发给 ESP');send.type='button';send.onclick=async()=>{send.disabled=true;try{await sendPicture(data);dialog.close()}catch(e){note.textContent=e.message;send.disabled=false}};dialog.insertBefore(send,close);}
     else note.textContent='320×240 · 16 色像素画。设备尚未确认支持图片：安装新版固件后，先发送一条文字并收到设备回执，即可解锁发送。';}catch(e){note.textContent=e.message;}
     finally{pictureFile.value='';}
   };
@@ -825,8 +827,11 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
         addToOutbox(st,p);
       });
       if(!active(s)) return;
-      if(second){target(false);saved(second);planFlush(second,0)}
-      if($('text').value===raw) $('text').value='';
+      if(second){saved(second);planFlush(second,0)}
+      if($('text').value===raw){
+        $('text').value='';
+        if(!second && peer && peer.key===linkedKey())target(true);
+      }
       render(s,state,true); saved(s); planFlush(s,0);
       $('text').focus();
     }catch{ s.diskError=true; connection(s); }
