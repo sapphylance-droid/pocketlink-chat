@@ -97,6 +97,34 @@ body:has(#inbox:not([hidden])) main {width:100%;padding:0;min-height:0;flex:1;di
 #inbox .compose{padding-block:7px 3px}
 #inbox #byte-count{pointer-events:none}
 @media(max-width:350px){#inbox #both{font-size:12px;padding-inline:5px}#inbox #byte-count{font-size:11px}}
+</style><style>#hide-kb,.mobile-pic{display:none}
+@media(max-width:620px){
+html:has(#inbox:not([hidden])){background:#fff}
+body:has(#inbox:not([hidden])) #waves,#inbox footer{display:none}
+body:has(#inbox:not([hidden])){background:#fff}
+body:has(#inbox:not([hidden])) .mast{display:none}
+#inbox .inbox-heading{padding:0 10px;min-height:46px}
+#inbox .inbox-heading h1{font-size:15px;gap:9px}
+#inbox #pair-toggle{font-size:13px;padding:0 4px}
+#inbox .paper-head{padding:3px 12px;gap:8px}
+#inbox .paper-head #status{font-size:12px;margin-left:auto}
+#inbox #count{font-size:12px}
+#inbox .compose{display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:7px 9px}
+#inbox .compose textarea{min-width:0;flex:1;height:44px;min-height:44px;padding:10px}
+#inbox #send{min-height:44px;font-size:14px;padding:0 12px;white-space:nowrap}
+#inbox #both{min-height:44px;font-size:14px;padding:0 8px}
+#inbox #both[aria-pressed=true]::before{content:""}
+#inbox #compose-error,#inbox #byte-count{width:100%}
+#inbox #byte-count:not(.near-limit){display:none}
+#inbox .mobile-pic:not([hidden]){display:grid;place-items:center;width:40px;min-height:44px;padding:0}
+#inbox #scroll{overscroll-behavior-y:contain;overflow-y:auto;touch-action:pan-y pinch-zoom;padding:8px 12px}
+#inbox #messages{gap:10px}
+html.typing #inbox .paper-head{display:none}
+html.typing #inbox #hide-kb{display:block;padding:0 6px;min-height:44px;min-width:44px;font-size:14px}
+html.typing #inbox #pair-toggle{display:none}
+html.typing body:has(#inbox:not([hidden])){padding-bottom:0}
+html.typing #inbox .notice:not([hidden]){font-size:12px;max-height:44px;overflow:auto;padding:4px}
+}
 </style></head>
 <body><canvas id="waves" aria-hidden="true"></canvas><script>/* PLPIX1: 64x48 indexed pixels, 16 RGB colors, enlarged exactly 5x to 320x240. */
 window.PocketPixels = (() => {
@@ -359,7 +387,7 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
   function target(on){
     dual=on;if(current)current.targetError=false;
     $('both').setAttribute('aria-pressed',String(on));
-    $('send').textContent=on?'双发':'发给 '+own;
+    $('send').textContent=on?'发给两台':'发给 '+own;
     $('text').placeholder=on?'写给 ESP 和 965…':'写给 '+own+'…';
     $('inbox-title').firstElementChild.textContent=on?'ESP + 965':'发给 '+own;
     $('choose-picture').disabled=on;
@@ -891,34 +919,46 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
 })();
 
 </script>
-<script id="chat-viewport-layout">
-(() => {
-  const viewport = window.visualViewport;
-  if (!viewport) return;
-  let frame;
-  const update = () => {
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => {
-      if (Math.abs(viewport.scale - 1) > 0.01 || !matchMedia('(max-width:620px)').matches || document.getElementById('inbox').hidden) return;
-      // Safari may scroll the document to the input's pre-keyboard position.
-      // Only the message list should scroll; cancel that outer-page displacement.
-      const log = document.querySelector('#inbox .log-scroll');
-      const followLatest = log && log.scrollHeight - log.scrollTop - log.clientHeight <= 64;
-      const readingPosition = log?.scrollTop;
-      if (window.scrollY || window.scrollX) window.scrollTo(0, 0);
-      document.documentElement.style.setProperty('--chat-height', viewport.height + 'px');
-      document.documentElement.style.setProperty('--chat-top', viewport.offsetTop + 'px');
-      // Read the new geometry after resizing, then preserve the user's reading intent.
-      if (log) log.scrollTop = followLatest ? log.scrollHeight : readingPosition;
-    });
-  };
-  viewport.addEventListener('resize', update);
-  viewport.addEventListener('scroll', update);
-  window.addEventListener('pageshow', update);
-  window.addEventListener('scroll', update, {passive:true});
-  document.addEventListener('focusin', () => {update(); setTimeout(update, 350); setTimeout(update, 700);});
-  document.addEventListener('focusout', () => {update(); setTimeout(update, 350);});
-  update();
+<script id="chat-viewport-layout">(()=>{
+ const root=document.documentElement,v=window.visualViewport,m=matchMedia('(max-width:620px)');
+ const el=id=>document.getElementById(id),log=el('scroll'),input=el('text'),inbox=el('inbox'),both=el('both'),status=el('status');
+ const old=both.textContent,bar=document.querySelector('.mast-right');
+ const hide=document.createElement('button');hide.id='hide-kb';hide.className='text-button';hide.textContent='收起';hide.type='button';hide.setAttribute('aria-label','收起键盘');
+ document.querySelector('.inbox-heading').append(hide);
+ hide.onclick=()=>input.blur();
+ const pic=el('choose-picture'),compact=pic.cloneNode(false);compact.removeAttribute('id');compact.classList.add('mobile-pic');compact.setAttribute('aria-label','选图和像素画预览');
+ compact.innerHTML='<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="M4 18l5-5 3 3 4-5 5 6"/></svg>';
+ compact.onclick=()=>pic.click();input.before(compact);
+ new MutationObserver(()=>compact.disabled=pic.disabled).observe(pic,{attributes:true,attributeFilter:['disabled']});
+ both.setAttribute('aria-label',old);
+ const bytes=()=>el('byte-count').classList.toggle('near-limit',new TextEncoder().encode(input.value).length>=240);
+ new MutationObserver(bytes).observe(el('byte-count'),{childList:true});
+ function mode(){
+   both.textContent=m.matches?'双发':old;
+   if(m.matches&&!inbox.hidden)el('count').before(status);else bar.append(status);
+   if(!m.matches||inbox.hidden)root.classList.remove('typing');
+   update();
+ }
+ let frame,pin=false,startY=null;
+ function update(){
+  cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{
+   if(!m.matches||inbox.hidden||!v||Math.abs(v.scale-1)>.01)return;
+   const end=pin||log.scrollHeight-log.clientHeight-log.scrollTop<56,top=log.scrollTop;
+   root.classList.toggle('typing',document.activeElement===input||innerHeight-v.height>140);
+   root.style.setProperty('--chat-height',v.height+'px');
+   root.style.setProperty('--chat-top',Math.max(0,v.offsetTop)+'px');
+   log.scrollTop=end?log.scrollHeight:top;
+  })
+ }
+ function settle(){update();[100,350,700].forEach(t=>setTimeout(update,t))}
+ input.addEventListener('focus',()=>{pin=log.scrollHeight-log.clientHeight-log.scrollTop<80;settle()});
+ input.addEventListener('blur',()=>{pin=false;settle()});
+ log.addEventListener('touchstart',e=>{pin=false;startY=e.touches[0].clientY},{passive:true});
+ log.addEventListener('touchmove',e=>{if(startY!==null&&e.touches[0].clientY-startY>30){input.blur();startY=null}},{passive:true});
+ log.addEventListener('wheel',()=>pin=false,{passive:true});
+ log.addEventListener('click',e=>{if(!e.target.closest('button,a'))input.blur()});
+ new MutationObserver(mode).observe(inbox,{attributes:true,attributeFilter:['hidden']});
+ m.addEventListener('change',mode);v?.addEventListener('resize',update);v?.addEventListener('scroll',update);window.addEventListener('resize',update);window.addEventListener('pageshow',settle);mode()
 })();
 </script>
 <script id="chat-history-import">
