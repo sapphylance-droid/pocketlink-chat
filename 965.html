@@ -383,15 +383,40 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
   function linkedKey(){
     try { const key=localStorage.getItem(peerKey);return key && keyFormat.test(key)?key:null; } catch{return null}
   }
-  let dual=false;
+  let wave=null,dual=false;
+ function waveKey(){
+ try{
+ const w=JSON.parse(localStorage.getItem('pocket-link-wave:v1'));
+ const esp=own==='ESP'?current?.key:linkedKey();
+ return w&&esp&&w.esp===esp&&keyFormat.test(w.key)&&w.key!==current?.key&&w.key!==linkedKey()?w.key:null
+ }catch{return null}
+ }
+ async function syncWave(){
+ const s=current,key=waveKey();
+ if(wave?.key===key)return;
+ clearTimers(wave);wave=null;
+ if(!key||!s)return;
+ try{
+ const relay=await PagerRelay.open(key,'web');
+ if(s!==current||key!==waveKey()||wave)return;
+ wave={key,relay,failures:0};
+ target(dual);updateComposer();planPoll(wave,0);planFlush(wave,0);refresh(s);
+ }catch{setMessage('compose-error','微雪连接失败，请刷新')}
+ }
   function target(on){
     dual=on;if(current)current.targetError=false;
     $('send').textContent=on?'发送':'发给 '+own;
     $('text').placeholder=on?'写给 ESP 和 965…':'写给 '+own+'…';
     $('inbox-title').firstElementChild.textContent=on?'ESP + 965':'发给 '+own;
+    if(waveKey()){
+     $('send').textContent='发送';
+     $('text').placeholder='写给'+(on?'三台设备':' ESP 和微雪')+'…';
+     $('inbox-title').firstElementChild.textContent=on?'ESP · 965 · 微雪':'ESP · 微雪';
+     $('inbox-title').querySelector('a').style.display='none';
+    }else $('inbox-title').querySelector('a').style.display='';
   }
   function detach(){if(!current || !dual)target(false);else if(dual){current.targetError=true;updateComposer();}++linking;clearTimers(peer);peer=null}
-  async function syncPeer(){
+  async function syncPeer(){syncWave();
     const s=current,key=linkedKey();
     if(!s || (peer && key===peer.key))return;
     detach();
@@ -491,7 +516,7 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
   function welcome() {
     ++version;
     clearTimers(current);
-    detach(); current = null;
+    detach();clearTimers(wave);wave=null; current = null;
     remember('');
     $('text').value = '';
     $('key-input').value = '';
@@ -565,7 +590,7 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
     $('byte-count').textContent = size + ' / 280 字节';
     $('byte-count').classList.toggle('too-long',size>280);
     $('text').setAttribute('aria-invalid',String(size>280));
-    $('send').disabled = (dual&&!peer) || !text.trim() || size>280 || !!current?.composing || !!current?.targetError;
+    $('send').disabled = (waveKey()&&!wave)||(dual&&!peer) || !text.trim() || size>280 || !!current?.composing || !!current?.targetError;
     setMessage('compose-error',current?.targetError?'信箱已切换，请刷新页面。':size>280 ? '留言超过 280 字节，请缩短后发送。' : '');
   }
   function node(tag,cls,text) {
@@ -575,7 +600,7 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
     return el;
   }
   async function render(s,state,scrollToEnd=false) {
-    if(s===peer){if(current)refresh(current);return}
+    if(s===peer||s===wave){if(current)refresh(current);return}
     if(current!==s)return;
     const sequence=s.renderSeq=(s.renderSeq||0)+1;
     s.jump=s.jump||scrollToEnd;
@@ -588,14 +613,20 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
         for(const m of shared.messages)rows.push({...m,device:other});
       }catch{if(current!==s || s.renderSeq!==sequence)return;s.diskError=true;connection(s)}
     }
+    const wk=waveKey();
+    if(wk){
+      const st=await roomState(wk);
+      if(current!==s||sequence!==s.renderSeq||wk!==waveKey())return;
+      for(const m of st.messages)rows.push({...m,device:'微雪'});
+    }
     rows.sort((a,b)=>a.ts-b.ts||a.device.localeCompare(b.device));
-    $('log-title').textContent=key?'ESP 与 965 · 全部留言':'往来留言';
+    $('log-title').textContent=wk?'全部留言':key?'ESP 与 965 · 全部留言':'往来留言';
     const groups=new Map(),timeline=[];
     for(const row of rows){
-      if(row.from==='web' && !row.image){
+      if(row.from==='web'){
         const first=groups.get(row.id);
-        if(first && first.device!==row.device && first.ts===row.ts && first.text===row.text){
-          first.devices={[first.device]:first.status,[row.device]:row.status};continue;
+        if(first && first.device!==row.device && first.ts===row.ts && first.text===row.text && first.image===row.image){
+          first.devices={...first.devices,[first.device]:first.status,[row.device]:row.status};continue;
         }
         groups.set(row.id,row);
       }
@@ -625,12 +656,12 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
       li.append(node('p',null,msg.text));
       if(msg.image && PocketPixels.valid(msg.image)) {const picture=node('canvas');picture.setAttribute('role','img');picture.setAttribute('aria-label','320×240 像素图片');picture.style.cssText='width:100%;max-width:320px;height:auto;image-rendering:pixelated;border-radius:8px';PocketPixels.paint(picture,msg.image);li.append(picture);}
       const meta=node('div','meta');
-      li.dataset.device=msg.device;const sender=node('span',null,msg.devices?'我 → ESP + 965':ours?'我 → '+msg.device:msg.device);
+      li.dataset.device=msg.device;const sender=node('span',null,msg.devices?'我':ours?'我 → '+msg.device:msg.device);
       const date=node('time',null,timeFormat.format(msg.ts));
       date.dateTime = new Date(msg.ts).toISOString();
       meta.append(sender,date);
       if(msg.devices){
-        for(const d of ['ESP','965']){
+        for(const d of ['ESP','965','微雪']){if(!(d in msg.devices))continue;
           const status=msg.devices[d];
           meta.append(node('span',null,d+' '+(status==='delivered'?'已收到':status==='sent'?'已发出':'待发送')));
         }
@@ -653,7 +684,7 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
     if (s.expanded) { panel.scrollTop += panel.scrollHeight-oldHeight; s.expanded=false; }
     else if(scrollToEnd || nearEnd) panel.scrollTop=panel.scrollHeight;
   }
-  function running(s){return active(s)||(s===peer && s.key===linkedKey())}
+  function running(s){return active(s)||(s===wave&&s&&s.key===waveKey())||(s===peer && s.key===linkedKey())}
   function planPoll(s,ms) {
     if (!running(s)) return;
     clearTimeout(s.pollTimer);
@@ -769,7 +800,10 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
     if(!s||!PocketPixels.valid(image))throw Error('请先打开信箱并选择图片');
     const capability=await roomState(s.key);if(capability.pixels!=='PLPIX1')throw Error('设备尚未确认支持图片，请先更新固件并发送一条文字。');
     const p=make('msg',{text:'[像素图片]',image});
-    const state=await roomState(s.key,st=>{st.messages.push({...p,status:'queued'});addToOutbox(st,p);});
+    const w=wave;
+    if(waveKey()&&!w)throw Error('微雪尚未连接');
+    if(w){await enqueueMany([s,w],p);saved(w);planFlush(w,0)}
+    else await roomState(s.key,st=>{st.messages.push({...p,status:'queued'});addToOutbox(st,p);});
     if(s===espRoom()){render(current,await roomState(current.key),true);saved(s);planFlush(s,0);}
   }
   const pictureFile=document.createElement('input');pictureFile.type='file';pictureFile.accept='image/*';
@@ -782,21 +816,21 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
     dialog.append(title,note,picture,close);document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
     try{const data=await PocketPixels.convert(pictureFile.files[0]);PocketPixels.paint(picture,data);note.textContent='320×240 · 16 色像素画。佳明 965 需要安装图片版固件，当前仅供预览。';const save=node('a','secondary','保存图片');save.href=picture.toDataURL('image/png');save.download='口袋像素画.png';dialog.insertBefore(save,close);
     const esp=espRoom();if(!esp)throw Error('请先连接 ESP 信箱');const room=await roomState(esp.key);
-    if(room?.pixels==='PLPIX1'){note.textContent='320×240 · 16 色像素画。图片仅发给 ESP。';const send=node('button','primary','发送');send.type='button';send.onclick=async()=>{send.disabled=true;try{await sendPicture(data,esp);dialog.close()}catch(e){note.textContent=e.message;send.disabled=false}};dialog.insertBefore(send,close);}
+    if(room?.pixels==='PLPIX1'){note.textContent=waveKey()?'图片发给 ESP 和微雪。':'图片仅发给 ESP。';const send=node('button','primary','发送');send.type='button';send.onclick=async()=>{send.disabled=true;try{await sendPicture(data,esp);dialog.close()}catch(e){note.textContent=e.message;send.disabled=false}};dialog.insertBefore(send,close);}
     else note.textContent='320×240 · 16 色像素画。设备尚未确认支持图片：安装新版固件后，先发送一条文字并收到设备回执，即可解锁发送。';}catch(e){note.textContent=e.message;}
     finally{pictureFile.value='';}
   };
-  async function enqueueBoth(s,second,p){
+  async function enqueueMany(list,p){const s=list[0];
     const db=await database();
     return new Promise((resolve,reject)=>{
       const tx=db.transaction('boxes','readwrite'),store=tx.objectStore('boxes');
       let primary;
       tx.onabort=()=>reject(tx.error||Error('未保存'));
       tx.oncomplete=()=>resolve(primary);
-      for(const key of [s.key,second.key]){
+      for(const {key} of list){
         const req=store.get(key);
         req.onsuccess=()=>{
-          if(current!==s||second!==peer||linkedKey()!==second.key||s.key===second.key){tx.abort();return}
+          if(!list.every(running)||new Set(list.map(t=>t.key)).size!==list.length||!!waveKey()!==list.includes(wave)){tx.abort();return}
           const st=req.result||{key,cursor:'',messages:[],outbox:[]};
           st.messages.push({...p,status:'queued'});
           addToOutbox(st,p);store.put(st);
@@ -816,12 +850,14 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
         s.targetError=true;return;
       }
       const p=make('msg',{text:raw});
-      const state=second?await enqueueBoth(s,second,p):await roomState(s.key,st=>{
+      const w=wave;
+      if(waveKey()&&!w)return;
+      const state=(second||w)?await enqueueMany([s,second,w].filter(Boolean),p):await roomState(s.key,st=>{
         st.messages.push({...p,status:'queued'});
         addToOutbox(st,p);
       });
       if(!active(s)) return;
-      if(second){saved(second);planFlush(second,0)}
+      if(w){saved(w);planFlush(w,0)}if(second){saved(second);planFlush(second,0)}
       if($('text').value===raw){
         $('text').value='';
         if(!second && peer && peer.key===linkedKey())target(true);
@@ -908,8 +944,8 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
     if(!current)return;
     syncPeer();refresh(current);
   }
-  channel?.addEventListener('message',e=>{if(current && [current.key,linkedKey()].includes(e.data?.key))reread()});
-  window.addEventListener('storage',e=>{if(e.key===peerKey||e.key==='pl-refresh'||e.key===null)reread()});
+  channel?.addEventListener('message',e=>{if(current && [current.key,linkedKey(),waveKey()].includes(e.data?.key))reread()});
+  window.addEventListener('storage',e=>{if(e.key==='pocket-link-wave:v1'||e.key===peerKey||e.key==='pl-refresh'||e.key===null)reread()});
   window.addEventListener('pageshow',reread);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)reread()});
   let remembered;
