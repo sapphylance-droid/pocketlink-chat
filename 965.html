@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<script>try{if(/^[a-f0-9]{32}$/.test(localStorage.getItem('pocket-link:active-v1')))location.replace('./'+location.search)}catch{}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#e7edf4">
 <title>佳明 965 · 口袋信箱</title>
@@ -762,6 +763,30 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
     if(sent.size)await roomState(s.key,st=>{for(const m of st.messages)if(sent.has(m.id))m.archived=sent.get(m.id)});
   }
   let syncing=false;
+  let watchSynced='';
+  async function syncWatch(s,esp,token){
+    const wk=waveKey(),local=linkedKey();
+    if(own!=='ESP'||!wk||s!==current||local===esp||local===wk)return;
+    const scope=esp+wk;
+    if(local&&watchSynced===scope+local)return;
+    const vault=await hexHash('PL-watch-v1:'+scope);
+    const secret=await secretFor('PL-link-watch-v1:'+scope);
+    const rows=await vaultReq({op:'get',token,vault,after:0});
+    if(!Array.isArray(rows))throw Error();
+    const remote=rows.length?JSON.parse(await unseal(secret,rows[0].chunk)).watch:null;
+    if(current!==s||wk!==waveKey()||local!==linkedKey())return;
+    if(rows.length){
+      if(!keyFormat.test(remote)||remote===esp||remote===wk||(local&&remote!==local))throw Error();
+      if(!local){
+        localStorage.setItem(peerKey,remote);
+        await syncPeer();
+        if(current===s)await refresh(s);
+      }
+    }else if(local){
+      await vaultReq({op:'put',token,vault,chunk:await seal(secret,{watch:local})});
+    }else return;
+    watchSynced=scope+(local||remote);
+  }
   async function syncHistory(){
     if(!current||syncing||document.hidden||!navigator.onLine)return;
     const s=current,esp=own==='ESP'?s.key:linkedKey();
@@ -781,12 +806,16 @@ window.POCKET_PAIR_PUBLIC = "047c134d160f17202497b06e0036c75f78ef003fe97e161de0a
       if(!localStorage.getItem('pocket-link-mirror-start'))localStorage.setItem('pocket-link-mirror-start',String(Date.now()));
       status.textContent='正在合并加密记录…';
       const token=await hexHash('PL-sync1:'+wave.key);
+      let watchNote='';
+      try{await syncWatch(s,esp,token)}catch{watchNote=' · 965 配对同步异常，保留原配对'}
+      if(current!==s||!wave)return;
+      if(!peer&&!watchNote)watchNote=' · 请在原先已配对 965 的浏览器打开信箱';
       const devices=[s,peer,wave].filter(Boolean);
       for(const t of devices)if(running(t))await historyRoom(t,token);
       if(current===s){
       const vault=await hexHash('PL-vault1:'+esp);
       $('sync-old').hidden=localStorage.getItem('archive-upload:'+vault)==='yes';
-      status.textContent=devices.length+' 台设备 · '+($('sync-old').hidden?'历史已同步 ':'已同步新消息 ')+new Date().toLocaleTimeString();}
+      status.textContent=devices.length+' 台设备 · '+($('sync-old').hidden?'历史已同步 ':'已同步新消息 ')+new Date().toLocaleTimeString()+watchNote;}
     }catch{status.textContent='历史同步稍后重试，保留本地记录'}finally{syncing=false}
   }
   $('sync-old').onclick=async()=>{
