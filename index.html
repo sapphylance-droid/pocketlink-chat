@@ -180,7 +180,7 @@ function drawWaves(){const c=document.querySelector('#waves'),g=c.getContext('2d
     <section id="pair-info" class="pair-info" aria-labelledby="pair-title" hidden>
       <div><h2 id="pair-title">连接ESP</h2><p>在ESP的信箱里选择四位配对，然后输入下方数字。</p></div>
       <div class="pin-row"><output id="pair-pin" aria-label="四位配对码" hidden></output><button id="issue-pin" class="primary" type="button">生成四位配对码</button></div>
-      <p id="pin-time" hidden></p><p id="pin-note" role="status"></p>
+      <p id="history-status" role="status"></p><button type="button" id="sync-old" class="secondary" hidden>合并本机旧记录</button><p id="pin-time" hidden></p><p id="pin-note" role="status"></p>
       <details id="legacy-key" class="legacy"><summary>恢复密钥与旧版设备</summary><p>旧版独立信箱及更换浏览器时可使用这串 32 位密钥。请只交给信任的人。</p>
         <div class="code-line"><code id="key-value"></code><button class="secondary" id="copy" type="button">复制</button></div><span role="status" id="copy-info"></span>
       </details>
@@ -197,7 +197,7 @@ function drawWaves(){const c=document.querySelector('#waves'),g=c.getContext('2d
         <p id="compose-error" class="error" role="alert" hidden></p>
       </form>
     </section>
-    <footer><button id="choose-picture" class="text-button" type="button">选图 · 像素画预览</button> 留言记录保存在当前浏览器。</footer>
+    <footer><button id="choose-picture" class="text-button" type="button">选图 · 像素画预览</button> 历史同步状态见配对设置。</footer>
   </section>
   <noscript>请开启 JavaScript 后使用口袋信箱。</noscript>
 </main>
@@ -258,7 +258,7 @@ function drawWaves(){const c=document.querySelector('#waves'),g=c.getContext('2d
       const crypt = await crypto.subtle.encrypt({name:'AES-GCM',iv},secret,enc.encode(JSON.stringify(p)));
       const data = new Uint8Array(12 + crypt.byteLength);
       data.set(iv); data.set(new Uint8Array(crypt),12);
-      const response = await request(origin+'/'+topic+peer,{method:'POST',body:'PL1.'+b64(data)},r => r.json());
+      const response = await request(origin+'/'+topic+peer+(p.mirror?'?mirror='+p.id:''),{method:'POST',body:'PL1.'+b64(data)},r => r.json());
       if (!response.id || response.event !== 'message' || response.topic !== topic+peer) throw new Error('中转服务未确认接收。');
     }
     async function poll(cursor='') {
@@ -554,7 +554,7 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
       $('copy-info').textContent = '';
       setMessage('compose-error','');
       settings(showKey);
-      target(false);detach(); remember(key); syncPeer();
+      target(false);detach(); remember(key); syncPeer();setTimeout(syncHistory,100);
       updateComposer();
       render(s,state,true);
       connection(s);
@@ -684,12 +684,139 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
     if (s.expanded) { panel.scrollTop += panel.scrollHeight-oldHeight; s.expanded=false; }
     else if(scrollToEnd || nearEnd) panel.scrollTop=panel.scrollHeight;
   }
+  const hash=async s=>new Uint8Array(await crypto.subtle.digest('SHA-256',bytes.encode(s)));
+  const hexHash=async s=>Array.from(await hash(s),v=>v.toString(16).padStart(2,'0')).join('');
+  const secretFor=async s=>crypto.subtle.importKey('raw',await hash(s),'AES-GCM',false,['encrypt','decrypt']);
+  async function vaultReq(obj){
+    const res=await fetch('https://pocketlink-dff.pages.dev/history',{method:'POST',body:JSON.stringify(obj),cache:'no-store',signal:AbortSignal.timeout(20000)});
+    if(!res.ok)throw Error('offline');
+    return res.json();
+  }
+  async function unseal(secret,b64){
+    const b=Uint8Array.from(atob(b64),x=>x.charCodeAt(0));
+    return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},secret,b.slice(12)));
+  }
+  async function seal(secret,data){
+    const iv=crypto.getRandomValues(new Uint8Array(12)),ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},secret,bytes.encode(JSON.stringify(data)));
+    const buf=new Uint8Array(12+ct.byteLength);buf.set(iv);buf.set(new Uint8Array(ct),12);
+    let s='';for(let i=0;i<buf.length;i+=8192)s+=String.fromCharCode(...buf.subarray(i,i+8192));return btoa(s);
+  }
+  const rank={queued:0,sent:1,delivered:2,received:2};
+  function archiveMerge(state,data){
+    const byId=new Map(state.messages.map(m=>[m.id,m]));
+    for(const m of data){
+      if(!keyFormat.test(m.id)||m.kind!=='msg'||!['web','device'].includes(m.from)||!Number.isSafeInteger(m.ts)||typeof m.text!=='string'||!(rank[m.status]>0)||m.image&&!PocketPixels.valid(m.image))throw Error('invalid');
+      const old=byId.get(m.id);
+      if(!old){state.messages.push(m);byId.set(m.id,m)}
+      else if(old.text===m.text&&old.from===m.from&&old.ts===m.ts&&rank[m.status]>rank[old.status])old.status=m.status;
+    }
+  }
+  async function historyRoom(s,token){
+    const vault=await hexHash('PL-vault1:'+s.key),secret=await secretFor('PL-archive1:'+s.key);
+    const req=o=>vaultReq({token,vault,...o});
+    let state=await roomState(s.key),after=state.archiveSeq||0;
+    const incoming=[];
+    for(;;){
+      const records=await req({op:'get',after});
+      for(const r of records){incoming.push(...JSON.parse(await unseal(secret,r.chunk)));after=r.seq}
+      if(records.length<10)break;
+    }
+    if(!running(s))return;
+    if(incoming.length){
+      state=await roomState(s.key,st=>{
+        archiveMerge(st,incoming);st.archiveSeq=Math.max(after,st.archiveSeq||0);
+        const index=new Map(st.messages.map(v=>[v.id,v]));for(const m of incoming){const a=index.get(m.id);if(a&&a.status===m.status)a.archived=m.status}
+      });
+      saved(s);if(current)refresh(current);
+    }
+    const start=Number(localStorage.getItem("pocket-link-mirror-start"))||Date.now();
+    const includeOld=localStorage.getItem("archive-upload:"+vault)==="yes";
+    let pending=state.messages.filter(m=>(includeOld||m.ts>=start)&&rank[m.status]>0&&m.archived!==m.status);
+    const sent=new Map();
+    while(pending.length&&running(s)){
+      let part=[],size=0;
+      while(pending.length&&size<48000&&part.length<220){
+        const {id,v,ts,from,kind,status,text,image}=pending.shift(),m={id,v,ts,from,kind,status,text,image};
+        size+=bytes.encode(JSON.stringify(m)).length;part.push(m);sent.set(id,status);
+      }
+      await req({op:'put',chunk:await seal(secret,part)});
+    }
+    if(sent.size)await roomState(s.key,st=>{for(const m of st.messages)if(sent.has(m.id))m.archived=sent.get(m.id)});
+  }
+  let syncing=false;
+  async function syncHistory(){
+    if(!current||syncing||document.hidden||!navigator.onLine)return;
+    const s=current,esp=own==='ESP'?s.key:linkedKey();
+    if(!esp)return;
+    syncing=true;
+    const status=$('history-status');
+    try{
+      if(!waveKey()){
+        const r=await vaultReq({op:'link',token:await hexHash('PL-find1:'+esp)});
+        if(!r.wrapped||s!==current)return;
+        const key=await unseal(await secretFor('PL-link1:'+esp),r.wrapped);
+        if(!keyFormat.test(key)||key===esp||key===linkedKey()||key===s.key)return;
+        localStorage.setItem('pocket-link-wave:v1',JSON.stringify({esp,key}));
+      }
+      await syncWave();
+      if(!wave||current!==s)return;
+      if(!localStorage.getItem('pocket-link-mirror-start'))localStorage.setItem('pocket-link-mirror-start',String(Date.now()));
+      status.textContent='正在合并加密记录…';
+      const token=await hexHash('PL-sync1:'+wave.key);
+      const devices=[s,peer,wave].filter(Boolean);
+      for(const t of devices)if(running(t))await historyRoom(t,token);
+      if(current===s){
+      const vault=await hexHash('PL-vault1:'+esp);
+      $('sync-old').hidden=localStorage.getItem('archive-upload:'+vault)==='yes';
+      status.textContent=devices.length+' 台设备 · '+($('sync-old').hidden?'历史已同步 ':'已同步新消息 ')+new Date().toLocaleTimeString();}
+    }catch{status.textContent='历史同步稍后重试，保留本地记录'}finally{syncing=false}
+  }
+  $('sync-old').onclick=async()=>{
+    if(!current||!waveKey()||!wave||!confirm('将这台浏览器中的旧聊天记录加密合并到云端，其他已授权浏览器可以下载。请确认本机没有需要排除的旧副本。不会向硬件重发旧消息。'))return;
+    for(const t of [current,peer,wave].filter(Boolean))localStorage.setItem('archive-upload:'+await hexHash('PL-vault1:'+t.key),'yes');
+    $('history-status').textContent='正在准备合并，请保持网页打开';
+    if(!syncing)syncHistory();else setTimeout(syncHistory,3000);
+  };
+  setInterval(syncHistory,30000);
+  document.addEventListener('visibilitychange',syncHistory);
+  window.addEventListener('online',syncHistory);
+
   function running(s){return active(s)||(s===wave&&s&&s.key===waveKey())||(s===peer && s.key===linkedKey())}
   function planPoll(s,ms) {
     if (!running(s)) return;
     clearTimeout(s.pollTimer);
     s.pollTimer=setTimeout(()=>poll(s),ms);
   }
+  async function mirrorReplies(source,list){
+    const since=Number(localStorage.getItem('pocket-link-mirror-start'));
+    if(!since||!wave||!current||!peer||!running(source))return;
+    const names=new Map([[current,own],[peer,other],[wave,'微雪']]);
+    const items=list.filter(m=>m.kind==='msg'&&m.from==='device'&&m.ts>=since&&m.ts<=Date.now()+300000).slice(-16);
+    if(!items.length)return;
+    for(const t of names.keys()){
+      if(t===source||!running(t))continue;
+      const copies=[];
+      for(const m of items){
+        const id=(await hexHash('PL-copy1:'+source.key+':'+m.id+':'+t.key)).slice(0,32);
+        const prefix='['+names.get(source)+'] ';
+        let part=prefix;
+        for(const char of m.text){
+          if(bytes.encode(part+char).length>280){copies.push({...make('msg',{text:part}),ts:m.ts,id,mirror:true});part=prefix+char}
+          else part+=char;
+        }
+        copies.push({...make('msg',{text:part}),ts:m.ts,id:bytes.encode(prefix+m.text).length>280?(await hexHash('tail:'+id)).slice(0,32):id,mirror:true,...(m.image&&names.get(t)!=='965'?{image:m.image}:{})});
+      }
+      await roomState(t.key,st=>{
+        st.mirrored=st.mirrored||[];
+        for(const p of copies)if(!st.mirrored.includes(p.id)){
+          st.mirrored.push(p.id);addToOutbox(st,p)
+        }
+        st.mirrored=st.mirrored.slice(-512);
+      });
+      planFlush(t,0);
+    }
+  }
+
   async function poll(s) {
     if (!running(s) || s.pollBusy) return;
     if(document.hidden){planPoll(s,normalPoll);return}
@@ -700,6 +827,7 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
       const start = await roomState(s.key);
       if (!running(s)) return;
       const batch = await s.relay.poll(start.cursor);
+      if(running(s)&&waveKey()&&batch.messages.length)await mirrorReplies(s,batch.messages);
       if (!running(s)) return;
       if(batch.cursor!==start.cursor || batch.messages.length) {
         const next=await roomState(s.key, state=>{
