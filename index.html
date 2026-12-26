@@ -125,6 +125,24 @@ html.typing #inbox #pair-toggle{display:none}
 html.typing body:has(#inbox:not([hidden])){padding-bottom:0}
 html.typing #inbox .notice:not([hidden]){font-size:12px;max-height:44px;overflow:auto;padding:4px}
 }
+</style><style>
+body:has(#inbox:not([hidden])) .mast{display:none}
+#inbox .inbox-heading{padding:0 10px;min-height:46px;align-items:center;gap:14px}
+#inbox-title>span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+#inbox .inbox-heading #status{margin-left:auto;white-space:nowrap}
+#inbox #pair-toggle{min-height:44px;border:0;background:transparent;color:var(--blue);padding:0 4px}
+#inbox .pair-info{top:46px;max-height:calc(100% - 54px)}
+#inbox #choose-picture{min-width:48px}
+@media(min-width:621px){
+ #inbox .inbox-heading{padding:0 4px}
+ #inbox .inbox-heading>div:before{content:"Pocket Link";font-size:15px;font-weight:650}
+ #inbox .inbox-heading>div{display:flex;align-items:center;gap:16px}
+}
+@media(max-width:620px){
+ #inbox .inbox-heading{gap:8px}
+ #inbox .inbox-heading #status{font-size:12px}
+ #inbox #inbox-title a{font-size:13px}
+}
 </style></head>
 <body><canvas id="waves" aria-hidden="true"></canvas><script>/* PLPIX1: 64x48 indexed pixels, 16 RGB colors, enlarged exactly 5x to 320x240. */
 window.PocketPixels = (() => {
@@ -197,7 +215,7 @@ function drawWaves(){const c=document.querySelector('#waves'),g=c.getContext('2d
         <p id="compose-error" class="error" role="alert" hidden></p>
       </form>
     </section>
-    <footer><button id="choose-picture" class="text-button" type="button">选图 · 像素画预览</button> 历史同步状态见配对设置。</footer>
+    <footer><button id="choose-picture" class="text-button" type="button">像素图</button> 历史同步状态见配对设置。</footer>
   </section>
   <noscript>请开启 JavaScript 后使用口袋信箱。</noscript>
 </main>
@@ -1104,14 +1122,14 @@ window.POCKET_PAIR_PUBLIC = "046554194246765309f49c2a3de02319a494b259352e339036a
  const hide=document.createElement('button');hide.id='hide-kb';hide.className='text-button';hide.textContent='收起';hide.type='button';hide.setAttribute('aria-label','收起键盘');
  document.querySelector('.inbox-heading').append(hide);
  hide.onclick=()=>input.blur();
- const pic=el('choose-picture'),compact=pic.cloneNode(false);compact.removeAttribute('id');compact.classList.add('mobile-pic');compact.setAttribute('aria-label','选图和像素画预览');
+ const pic=el('choose-picture'),compact=pic.cloneNode(false);compact.removeAttribute('id');compact.classList.add('mobile-pic');compact.setAttribute('aria-label','像素图');
  compact.innerHTML='<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="M4 18l5-5 3 3 4-5 5 6"/></svg>';
  compact.onclick=()=>pic.click();input.before(compact);
  new MutationObserver(()=>compact.disabled=pic.disabled).observe(pic,{attributes:true,attributeFilter:['disabled']});
  const bytes=()=>el('byte-count').classList.toggle('near-limit',new TextEncoder().encode(input.value).length>=240);
  new MutationObserver(bytes).observe(el('byte-count'),{childList:true});
  function mode(){
-   if(m.matches&&!inbox.hidden)el('count').before(status);else bar.append(status);
+   if(inbox.hidden)bar.append(status);else el('pair-toggle').before(status);
    if(!m.matches||inbox.hidden)root.classList.remove('typing');
    update();
  }
